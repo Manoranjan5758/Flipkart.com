@@ -1,0 +1,285 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Flipcart — Flagship Deals (Demo)</title>
+<style>
+  :root{
+    --brand:#0b63ff; --accent:#ff9f1c; --muted:#6b7280; --bg:#f5f7fb;
+  }
+  *{box-sizing:border-box}
+  body{font-family:Inter, system-ui, Arial; margin:0; background:var(--bg); color:#0b1220}
+  .top{background:#fff; padding:12px 16px; display:flex; gap:12px; align-items:center; border-bottom:1px solid #e6e9ef; position:sticky; top:0; z-index:20}
+  .brand{font-weight:800; font-size:20px}
+  .brand .a{color:var(--brand)} .brand .b{color:var(--accent)}
+  .search{flex:1; background:#f3f4f6; padding:10px 12px; border-radius:999px; font-size:14px; color:#374151}
+  .cart{width:44px;height:40px;border-radius:10px;background:#f3f4f6;display:flex;align-items:center;justify-content:center}
+  .container{max-width:1100px;margin:18px auto;padding:0 16px}
+  .hero{background:linear-gradient(90deg,#eaf2ff,#f7fafc); padding:18px; border-radius:14px; margin-bottom:14px}
+  .grid{display:grid; grid-template-columns:repeat(auto-fill,minmax(220px,1fr)); gap:14px}
+  .card{background:#fff;border-radius:12px;padding:12px;border:1px solid #eaedf2; box-shadow:0 6px 18px rgba(8,15,32,0.03)}
+  .card img{width:100%; height:180px; object-fit:cover; border-radius:8px}
+  .brandTag{display:inline-block;padding:5px 8px;border-radius:999px;background:#eef4ff;color:var(--brand);font-weight:700;font-size:12px;margin-top:8px}
+  .title{font-weight:700;margin-top:8px;font-size:15px}
+  .priceRow{display:flex;gap:8px;align-items:center;margin-top:6px}
+  .mrp{font-size:12px;color:var(--muted);text-decoration:line-through}
+  .price{font-weight:800;font-size:16px}
+  .dp{font-weight:800;color:var(--brand);font-size:14px}
+  .actions{display:flex;gap:8px;margin-top:10px}
+  button{cursor:pointer}
+  .primary{background:var(--brand);color:#fff;border:none;padding:9px 12px;border-radius:8px}
+  .outline{background:#fff;border:1px solid #e6e9ef;padding:8px 10px;border-radius:8px}
+  footer{max-width:1100px;margin:24px auto;padding:12px 16px;color:var(--muted);font-size:13px}
+  /* modal */
+  .overlay{position:fixed;inset:0;background:rgba(0,0,0,0.45);display:none;align-items:center;justify-content:center;padding:16px;z-index:60}
+  .box{background:#fff;border-radius:12px;padding:16px;max-width:640px;width:100%;box-shadow:0 12px 30px rgba(2,6,23,0.2)}
+  .row{display:flex;gap:8px}
+  .field{width:100%;padding:10px;border-radius:8px;border:1px solid #e6e9ef}
+  .small{font-size:13px;color:var(--muted)}
+  @media(max-width:640px){ .card img{height:160px} }
+</style>
+</head>
+<body>
+
+  <div class="top">
+    <div class="brand"><span class="a">Flip</span><span class="b">cart</span></div>
+    <div class="search" contenteditable="true" aria-label="Search">Search for phones, laptops, accessories...</div>
+    <div class="cart">🛒</div>
+  </div>
+
+  <div class="container">
+    <div class="hero">
+      <h2 style="margin:0 0 6px 0">Flagship Fest — Premium phones. Transparent down payments.</h2>
+      <div class="small">Choose a device, check down payment (₹850+), preview EMI and pay the down payment via UPI.</div>
+    </div>
+
+    <div class="grid" id="grid"></div>
+  </div>
+
+  <div class="overlay" id="overlay"><div class="box" id="modal"></div></div>
+
+  <footer>
+    <strong>Important:</strong> Down payment will be collected to this UPI ID: <strong>iam-manoranjan@axl</strong>. This page opens the customer's UPI app with the down payment amount prefilled. Payment must be verified manually by the merchant.
+  </footer>
+
+<script>
+/* CONFIG */
+const UPI_VPA = 'iam-manoranjan@axl';
+const PAYEE = 'Flipcart';
+
+/* PRODUCT DATA (edit if you like) - price in rupees (integer) */
+const PRODUCTS = [
+  { id:'ip15p', title:'iPhone 15 Pro Max', brand:'Apple', price:149900, mrp:169900, img:'https://images.unsplash.com/photo-1695048134662-3bfa3cd9089a' },
+  { id:'s24u', title:'Galaxy S24 Ultra', brand:'Samsung', price:139999, mrp:159999, img:'https://images.unsplash.com/photo-1711559315052-5b6e0fca9a2a' },
+  { id:'px8', title:'Pixel 8 Pro', brand:'Google', price:106999, mrp:119999, img:'https://images.unsplash.com/photo-1696750518113-4c95713d4f4a' },
+  { id:'vxf', title:'Vivo X Fold', brand:'Vivo', price:129999, mrp:149999, img:'https://images.unsplash.com/photo-1611186871348-b1ce696e52c9' }
+];
+
+/* helpers */
+function formatINR(n){ return '₹' + Number(n).toLocaleString('en-IN', {maximumFractionDigits:0}); }
+function formatINR2(n){ return '₹' + Number(n).toFixed(2); }
+function dpKey(id){ return 'fc_dp_' + id; }
+
+/* DP generation (lock in localStorage per visitor per product) */
+function getOrCreateDP(id){
+  const k = dpKey(id);
+  const stored = localStorage.getItem(k);
+  if(stored) return Number(stored);
+  // generate random DP rupees between 850 and 1499
+  const dp = Math.floor(Math.random()*(1499-850+1))+850;
+  localStorage.setItem(k, dp);
+  return dp;
+}
+
+/* render products */
+const grid = document.getElementById('grid');
+PRODUCTS.forEach(p=>{
+  const dp = getOrCreateDP(p.id);
+  const div = document.createElement('div');
+  div.className = 'card';
+  div.innerHTML = `
+    <img src="${p.img}" alt="${p.title}" />
+    <div class="brandTag">${p.brand}</div>
+    <div class="title">${p.title}</div>
+    <div class="priceRow">
+      <div class="mrp">₹${Number(p.mrp).toLocaleString('en-IN')}</div>
+      <div class="price">${formatINR(p.price)}</div>
+    </div>
+    <div style="margin-top:8px">
+      <span class="small">Down payment</span>
+      <div class="dp" style="margin-top:4px">${formatINR2(dp)}</div>
+    </div>
+    <div class="actions">
+      <button class="primary" data-act="buy" data-id="${p.id}">Buy / EMI</button>
+      <button class="outline" data-act="view" data-id="${p.id}">View</button>
+    </div>
+  `;
+  grid.appendChild(div);
+});
+
+/* overlay utilities */
+const overlay = document.getElementById('overlay'), modal = document.getElementById('modal');
+function openOverlay(html){ modal.innerHTML = html; overlay.style.display='flex'; }
+function closeOverlay(){ overlay.style.display='none'; modal.innerHTML=''; }
+overlay.addEventListener('click', e=>{ if(e.target===overlay) closeOverlay(); });
+
+/* event handling */
+document.addEventListener('click', e=>{
+  const btn = e.target.closest('button');
+  if(!btn) return;
+  const act = btn.dataset.act;
+  const id = btn.dataset.id;
+  if(act==='buy') showEmi(id);
+  if(act==='view') showDetails(id);
+});
+
+/* show product details */
+function showDetails(id){
+  const p = PRODUCTS.find(x=>x.id===id);
+  const dp = getOrCreateDP(id);
+  openOverlay(`
+    <div style="display:flex;gap:12px;flex-wrap:wrap">
+      <div style="flex:1;min-width:180px;"><img src="${p.img}" style="width:100%;border-radius:8px" /></div>
+      <div style="flex:2">
+        <h3 style="margin:0">${p.title}</h3>
+        <div class="small" style="margin-top:6px">${p.brand}</div>
+        <div style="margin-top:10px;font-weight:800">${formatINR(p.price)}</div>
+        <div class="small" style="margin-top:6px">MRP <span style="text-decoration:line-through;margin-left:6px;color:var(--muted)">₹${Number(p.mrp).toLocaleString('en-IN')}</span></div>
+        <p class="small" style="margin-top:10px;color:var(--muted)">Demo listing — pricing & availability illustrative.</p>
+        <div style="margin-top:10px">Down payment: <span class="dp">${formatINR2(dp)}</span></div>
+        <div style="margin-top:12px">
+          <button class="primary" data-act="buy" data-id="${p.id}">Buy / EMI</button>
+          <button class="outline" onclick="closeOverlay()">Close</button>
+        </div>
+      </div>
+    </div>
+  `);
+}
+
+/* EMI modal */
+function showEmi(id){
+  const p = PRODUCTS.find(x=>x.id===id);
+  const dp = getOrCreateDP(id);
+  const remaining = Math.max(0, p.price - dp);
+  const defaultMonths = 6;
+  const monthly = Math.ceil(remaining/defaultMonths);
+  openOverlay(`
+    <div>
+      <h3 style="margin:0">${p.title}</h3>
+      <div class="small" style="margin-top:8px">Down payment (pay now): <strong class="dp">${formatINR2(dp)}</strong></div>
+      <div class="small" style="margin-top:6px">Remaining: <strong id="remaining">${formatINR(remaining)}</strong></div>
+
+      <div style="margin-top:12px">
+        <label class="small">Choose months</label>
+        <div style="display:flex;gap:8px;margin-top:6px">
+          <select id="months" class="field">
+            <option value="3">3 months</option>
+            <option value="6" selected>6 months</option>
+            <option value="9">9 months</option>
+            <option value="12">12 months</option>
+          </select>
+          <div style="display:flex;align-items:center;padding:8px;border-radius:8px;border:1px solid #e6e9ef">
+            Monthly: <span id="monthly" style="margin-left:8px;font-weight:800">${formatINR(monthly)}</span>
+          </div>
+        </div>
+      </div>
+
+      <div style="margin-top:12px">
+        <button class="primary" id="goCheckout">Proceed to Checkout</button>
+        <button class="outline" onclick="closeOverlay()">Cancel</button>
+      </div>
+    </div>
+  `);
+
+  const monthsEl = document.getElementById('months');
+  const monthlyEl = document.getElementById('monthly');
+  monthsEl.addEventListener('change', ()=>{
+    const m = Number(monthsEl.value);
+    const mn = Math.ceil(remaining/m);
+    monthlyEl.innerText = formatINR(mn);
+  });
+
+  document.getElementById('goCheckout').onclick = ()=> openCheckout(id);
+}
+
+/* Checkout: collect address & open UPI */
+function openCheckout(id){
+  const p = PRODUCTS.find(x=>x.id===id);
+  const dp = getOrCreateDP(id);
+  const remaining = Math.max(0, p.price - dp);
+  openOverlay(`
+    <div>
+      <h3 style="margin:0">Checkout — ${p.title}</h3>
+      <div style="margin-top:10px">
+        <label class="small">Name</label>
+        <input id="cname" class="field" placeholder="Your full name" />
+      </div>
+      <div style="display:flex;gap:8px;margin-top:8px">
+        <div style="flex:1"><label class="small">Phone</label><input id="cphone" class="field" placeholder="Mobile number" /></div>
+        <div style="width:120px"><label class="small">Pincode</label><input id="cpin" class="field" placeholder="PIN" /></div>
+      </div>
+      <div style="margin-top:8px">
+        <label class="small">Address</label>
+        <input id="caddr" class="field" placeholder="House no, street, city" />
+      </div>
+
+      <div style="margin-top:10px" class="small">You'll pay <strong>${formatINR2(dp)}</strong> now as down payment. Remaining ${formatINR(remaining)} will be collected as EMI.</div>
+
+      <div style="margin-top:12px">
+        <label class="small">Open with (Android):</label>
+        <select id="upiApp" class="field" style="margin-top:6px">
+          <option value="generic">UPI chooser (default)</option>
+          <option value="phonepe">PhonePe</option>
+          <option value="gpay">Google Pay</option>
+          <option value="paytm">Paytm</option>
+        </select>
+      </div>
+
+      <div style="margin-top:12px">
+        <button class="primary" id="payNow">Pay Down Payment (Open UPI)</button>
+        <button class="outline" onclick="closeOverlay()">Cancel</button>
+      </div>
+    </div>
+  `);
+
+  document.getElementById('payNow').onclick = () => {
+    const name = document.getElementById('cname').value.trim();
+    const phone = document.getElementById('cphone').value.trim();
+    const addr = document.getElementById('caddr').value.trim();
+    if(!name || !phone || !addr){ alert('Please fill name, phone and address.'); return; }
+
+    // (Optional) store order locally for your records
+    const orders = JSON.parse(localStorage.getItem('fc_orders'||'[]')||'[]');
+    orders.push({ id:'ord_'+Date.now(), productId:p.id, name, phone, addr, down:dp, remaining, createdAt:new Date().toISOString() });
+    localStorage.setItem('fc_orders', JSON.stringify(orders));
+
+    // build UPI link (amount in decimal, rupees)
+    const pa = encodeURIComponent(UPI_VPA);
+    const pn = encodeURIComponent(PAYEE);
+    const am = encodeURIComponent(Number(dp).toFixed(2));
+    const tn = encodeURIComponent(`Down payment for ${p.title}`);
+    const upiUrl = `upi://pay?pa=${pa}&pn=${pn}&am=${am}&tn=${tn}&cu=INR`;
+
+    const packages = { phonepe:'com.phonepe.app', gpay:'com.google.android.apps.nbu.paisa.user', paytm:'net.one97.paytm' };
+    const chosen = document.getElementById('upiApp').value;
+    const pkg = packages[chosen] || null;
+
+    // Try Android intent if chosen app and user agent is Android
+    const ua = navigator.userAgent || '';
+    if(pkg && /Android/i.test(ua)){
+      const intent = `intent://upi/pay?pa=${pa}&pn=${pn}&am=${am}&tn=${tn}&cu=INR#Intent;scheme=upi;package=${pkg};end`;
+      window.location.href = intent;
+      // fallback to generic UPI after short delay
+      setTimeout(()=>{ window.location.href = upiUrl; }, 1200);
+    } else {
+      // generic deep link (opens installed UPI app)
+      window.location.href = upiUrl;
+    }
+  };
+}
+
+/* End */
+</script>
+</body>
+</html>
